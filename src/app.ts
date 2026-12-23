@@ -2,6 +2,7 @@ import express, { type Express } from 'express';
 import { buildContainer } from './container';
 import { errorHandler } from './middlewares/errorHandler';
 import { notFound } from './middlewares/notFound';
+import { chatRoutes } from './routes/chatRoutes';
 import { userRoutes } from './routes/userRoutes';
 import type { AppDeps } from './types/deps';
 
@@ -16,6 +17,7 @@ export function createApp(deps: AppDeps): Express {
   });
 
   app.use(userRoutes(container.userController));
+  app.use(chatRoutes(container.chatController));
 
   app.use(notFound);
   app.use(errorHandler);
