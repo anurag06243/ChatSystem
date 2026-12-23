@@ -1,0 +1,67 @@
+# Chat Backend: Design Notes
+
+## Overview
+A 1:1 chat backend in Node.js and strict TypeScript. Users and chats live in PostgreSQL.
+Messages, read receipts and last seen live in Firebase Firestore. Everything runs locally
+with a few commands (Postgres + the Firestore emulator).
+
+## Goals
+- The 6 APIs: create/get chat, send, list messages, mark read, last seen, list user chats.
+- Strict typing, request validation, layered architecture, central error handling.
+- Runs fully offline: local Postgres + Firestore emulator.
+- Integration tests for every endpoint.
+
+## Non-goals (for now)
+- Auth. User ids come in the request body/path, as the API spec defines.
+- Realtime push (websockets). Clients can use Firestore listeners later.
+- Group chat and edit/delete. The schema already has a `GROUP` chat type.
+
+## Firestore: emulator vs real project
+- **Emulator (used):** no Google account, no secrets, works offline.
+- Real Firebase project: closer to prod, but needs a service-account key.
+
+The code is the same for both. Only the env config differs (`FIRESTORE_EMULATOR_HOST`).
+
+## Stack
+Node 20+, TypeScript (strict), Express 5, Prisma (PostgreSQL), firebase-admin, zod, Jest + Supertest.
+
+## Architecture
+`routes -> controllers -> services -> repositories`
+- `repositories/`: `UserRepository`, `ChatRepository` (Prisma), `MessageRepository`, `ReceiptRepository` (Firestore)
+- `services/`: business rules (membership checks, idempotent create)
+- `middlewares/`: zod `validate`, `errorHandler`, `notFound`
+- `errors/AppError` subclasses map to 400 / 403 / 404
+- Error JSON: `{ "error": { "code", "message" } }`
+
+## Relational schema (Postgres)
+- `users(id uuid pk, name, created_at)`
+- `chats(id uuid pk, type enum DIRECT|GROUP, direct_key text unique null, name null, created_at)`
+- `chat_members(chat_id fk, user_id fk, joined_at, pk(chat_id,user_id))`, index on `user_id`
+- `direct_key = sorted(userA,userB).join(':')`. The unique constraint makes create-or-get
+  idempotent and race-safe (on P2002, read the existing chat).
+
+## Firestore layout
+- `chats/{chatId}/messages/{messageId}`: `{ senderId, text, createdAt: serverTimestamp, readBy: { [userId]: Timestamp } }`
+- `chats/{chatId}/members/{userId}`: `{ lastSeenMessageId, lastSeenMessageCreatedAt, lastSeenAt }`
+- Ordering: `orderBy('createdAt','desc')` + document id as tie-breaker, `limit(n)`,
+  optional `before` cursor (a messageId), returned oldest first.
+
+## API
+| Method | Path | Body / Query | Result |
+|---|---|---|---|
+| POST | /chat/create | userAId, userBId | 201 new / 200 existing `{chatId}` |
+| POST | /chat/:chatId/message/send | senderId, text | 201 message |
+| GET | /chat/:chatId/messages | limit (1-100, default 50), before? | messages ordered by time |
+| POST | /chat/:chatId/message/:messageId/read | userId | receipt |
+| POST | /chat/:chatId/lastseen | userId, messageId | last-seen record |
+| GET | /user/:userId/chats | - | chats with memberIds |
+| POST | /users | name | helper to create users |
+
+## Rules
+- userA != userB, and both users must exist (404).
+- Sender / reader / last-seen user must be a chat member (403).
+- Message must exist in that chat (404). Text is 1-4000 chars, trimmed.
+- Never create two 1:1 chats for the same pair.
+- Message order comes from the server clock, never the client.
+- Marking read is idempotent (first read time kept).
+- Last seen only moves forward (an older messageId doesn't move it back).
