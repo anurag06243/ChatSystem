@@ -1,0 +1,62 @@
+import {
+  FieldPath,
+  FieldValue,
+  Timestamp,
+  type DocumentSnapshot,
+  type Firestore,
+} from 'firebase-admin/firestore';
+import type { MessageDto } from '../types/domain';
+import { paths } from './firestorePaths';
+
+/** Shape stored in Firestore at chats/{chatId}/messages/{messageId}. */
+interface MessageDoc {
+  senderId: string;
+  text: string;
+  createdAt: Timestamp;
+  readBy: Record<string, Timestamp>;
+}
+
+export function toMessageDto(chatId: string, snap: DocumentSnapshot): MessageDto {
+  const data = snap.data() as MessageDoc;
+  const readBy: Record<string, string> = {};
+  for (const [userId, at] of Object.entries(data.readBy ?? {})) readBy[userId] = at.toDate().toISOString();
+  return {
+    id: snap.id,
+    chatId,
+    senderId: data.senderId,
+    text: data.text,
+    createdAt: data.createdAt.toDate().toISOString(),
+    readBy,
+  };
+}
+
+export class MessageRepository {
+  constructor(private readonly db: Firestore) {}
+
+  /** createdAt is the server's clock, never the client's, so ordering can't be spoofed. */
+  async create(chatId: string, senderId: string, text: string): Promise<MessageDto> {
+    const ref = this.db.collection(paths.messages(chatId)).doc();
+    await ref.set({ senderId, text, createdAt: FieldValue.serverTimestamp(), readBy: {} });
+    return toMessageDto(chatId, await ref.get());
+  }
+
+  async findSnapshot(chatId: string, messageId: string): Promise<DocumentSnapshot | null> {
+    const snap = await this.db.doc(paths.message(chatId, messageId)).get();
+    return snap.exists ? snap : null;
+  }
+
+  /**
+   * Newest `limit` messages (optionally strictly older than `before`), returned oldest-first.
+   * Document id breaks ties between equal timestamps so the order is total and stable.
+   */
+  async listLatest(chatId: string, limit: number, before?: DocumentSnapshot): Promise<MessageDto[]> {
+    let query = this.db
+      .collection(paths.messages(chatId))
+      .orderBy('createdAt', 'desc')
+      .orderBy(FieldPath.documentId(), 'desc')
+      .limit(limit);
+    if (before) query = query.startAfter(before);
+    const snap = await query.get();
+    return snap.docs.map((d) => toMessageDto(chatId, d)).reverse();
+  }
+}

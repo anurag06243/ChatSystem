@@ -14,3 +14,9 @@ export async function createChat(app: Express, userAId: string, userBId: string)
   }
   return res.body.chatId as string;
 }
+
+export async function sendMessage(app: Express, chatId: string, senderId: string, text: string): Promise<string> {
+  const res = await request(app).post(`/chat/${chatId}/message/send`).send({ senderId, text });
+  if (res.status !== 201) throw new Error(`sendMessage failed: ${res.status} ${JSON.stringify(res.body)}`);
+  return res.body.id as string;
+}

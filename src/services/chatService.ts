@@ -52,10 +52,15 @@ export class ChatService {
     return chats.map(toChatDto);
   }
 
-  /** 404 if the chat is missing, 403 if the user is not one of its members. */
-  async assertMember(chatId: string, userId: string): Promise<void> {
+  async assertExists(chatId: string): Promise<ChatWithMembers> {
     const chat = await this.chats.findById(chatId);
     if (!chat) throw new NotFoundError(`Chat ${chatId} not found`);
+    return chat;
+  }
+
+  /** 404 if the chat is missing, 403 if the user is not one of its members. */
+  async assertMember(chatId: string, userId: string): Promise<void> {
+    const chat = await this.assertExists(chatId);
     if (!chat.members.some((m) => m.userId === userId)) {
       throw new ForbiddenError(`User ${userId} is not a member of chat ${chatId}`);
     }

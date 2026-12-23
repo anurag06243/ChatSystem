@@ -3,6 +3,7 @@ import { buildContainer } from './container';
 import { errorHandler } from './middlewares/errorHandler';
 import { notFound } from './middlewares/notFound';
 import { chatRoutes } from './routes/chatRoutes';
+import { messageRoutes } from './routes/messageRoutes';
 import { userRoutes } from './routes/userRoutes';
 import type { AppDeps } from './types/deps';
 
@@ -18,6 +19,7 @@ export function createApp(deps: AppDeps): Express {
 
   app.use(userRoutes(container.userController));
   app.use(chatRoutes(container.chatController));
+  app.use(messageRoutes(container.messageController));
 
   app.use(notFound);
   app.use(errorHandler);
