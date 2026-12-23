@@ -1,0 +1,36 @@
+export interface UserDto {
+  id: string;
+  name: string;
+  createdAt: string;
+}
+
+export interface ChatDto {
+  chatId: string;
+  type: 'DIRECT' | 'GROUP';
+  memberIds: string[];
+  createdAt: string;
+}
+
+export interface MessageDto {
+  id: string;
+  chatId: string;
+  senderId: string;
+  text: string;
+  createdAt: string;
+  /** userId -> ISO time the user first read the message */
+  readBy: Record<string, string>;
+}
+
+export interface ReadReceiptDto {
+  chatId: string;
+  messageId: string;
+  userId: string;
+  readAt: string;
+}
+
+export interface LastSeenDto {
+  chatId: string;
+  userId: string;
+  lastSeenMessageId: string;
+  lastSeenAt: string;
+}
