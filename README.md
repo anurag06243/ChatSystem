@@ -1,0 +1,120 @@
+# Chat Backend (PostgreSQL + Firebase Firestore)
+
+A 1:1 chat backend in **Node.js + TypeScript (strict)**.
+
+| Data | Store | Why |
+|---|---|---|
+| Users, chats, chat membership | **PostgreSQL** (Prisma) | Relational, needs constraints (unique 1:1 chat per pair, FK membership) |
+| Messages, read receipts, last seen | **Firestore** | High write volume, per-chat sub-collections, realtime-friendly |
+
+## Quick start
+
+Prerequisites: **Node 20+**, **PostgreSQL 14+**, **Java 11+** (for the Firestore emulator).
+
+```bash
+npm install
+cp .env.example .env            # edit DATABASE_URL if your Postgres credentials differ
+npx prisma migrate deploy       # creates tables in the chat_app database
+
+# terminal 1: Firestore emulator (no Google account needed)
+npm run emulator
+
+# terminal 2: API on http://localhost:3000
+npm run dev
+```
+
+### Tests
+
+Tests hit a real Postgres database (`chat_app_test`) and the Firestore emulator. Nothing is mocked.
+
+```bash
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/chat_app_test npx prisma migrate deploy   # once
+npm test          # emulator already running
+npm run test:emu  # or: starts the emulator, runs tests, stops it
+```
+
+### Using a real Firebase project instead of the emulator
+
+Remove `FIRESTORE_EMULATOR_HOST` from `.env`, then set `FIREBASE_PROJECT_ID` and
+`GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json`. No code changes needed.
+
+## API
+
+All bodies are JSON. Errors always look like `{ "error": { "code": "...", "message": "..." } }`
+with `400` (validation), `403` (not a chat member), `404` (missing user/chat/message).
+
+| # | Method & path | Body / query | Success |
+|---|---|---|---|
+| – | `POST /users` | `{ name }` | `201` user (helper to create test users) |
+| 1 | `POST /chat/create` | `{ userAId, userBId }` | `201 { chatId }` new · `200 { chatId }` existing |
+| 2 | `POST /chat/:chatId/message/send` | `{ senderId, text }` | `201` message |
+| 3 | `GET /chat/:chatId/messages` | `?limit=50&before=<messageId>` | `200` messages, oldest → newest |
+| 4 | `POST /chat/:chatId/message/:messageId/read` | `{ userId }` | `200 { chatId, messageId, userId, readAt }` |
+| 5 | `POST /chat/:chatId/lastseen` | `{ userId, messageId }` | `200 { chatId, userId, lastSeenMessageId, lastSeenAt }` |
+| 6 | `GET /user/:userId/chats` | – | `200 [{ chatId, type, memberIds, createdAt }]` |
+
+Message shape:
+
+```json
+{ "id": "AAKLJP3m3pmKuPhs2Y6z", "chatId": "0db8…", "senderId": "bda8…", "text": "Hi Bob",
+  "createdAt": "2026-12-23T19:55:02.753Z", "readBy": { "8942…": "2026-12-23T19:55:02.859Z" } }
+```
+
+Runnable examples: [`docs/api.http`](docs/api.http) (VS Code REST Client / IntelliJ HTTP client).
+
+## Data model
+
+**PostgreSQL**
+
+```
+users(id uuid PK, name, created_at)
+chats(id uuid PK, type DIRECT|GROUP, direct_key UNIQUE NULL, name NULL, created_at)
+chat_members(chat_id FK, user_id FK, joined_at, PK(chat_id, user_id), INDEX(user_id))
+```
+
+**Firestore**
+
+```
+chats/{chatId}/messages/{messageId}  { senderId, text, createdAt: serverTimestamp, readBy: { userId: Timestamp } }
+chats/{chatId}/members/{userId}      { lastSeenMessageId, lastSeenMessageCreatedAt, lastSeenAt }
+```
+
+## Design decisions
+
+- **Create-or-get is race-safe.** A 1:1 chat stores `direct_key = sorted(userA, userB).join(':')`
+  under a unique index. `(A,B)` and `(B,A)` map to the same row. When two requests race, the loser
+  hits the unique violation (Prisma `P2002`) and returns the winner's chat.
+- **Server-side ordering.** `createdAt` is Firestore's `serverTimestamp()`, never the client's clock.
+  Messages are ordered by `(createdAt, documentId)`, so the order is total even when timestamps tie.
+- **Cursor pagination.** `GET …/messages` returns the newest `limit` messages (1–100, default 50) in
+  oldest-first order. Pass the oldest id you have as `before` to load the previous page.
+- **Idempotent read receipts.** A Firestore transaction sets `readBy.{userId}` only once, so repeated
+  calls keep the first read time.
+- **Last seen only moves forward.** A transaction compares the new message's `(createdAt, id)` with the
+  stored pointer. A stale or out-of-order update (e.g. from a second device) never moves it back.
+- **Membership is enforced** (from Postgres) for send, mark-read and last-seen.
+- **Firestore security rules deny all client access** ([`firestore.rules`](firestore.rules)). Only this
+  API (Admin SDK) reads and writes.
+- **Layered code:** `routes → controllers → services → repositories`. Every request part is validated
+  with zod, and a single error middleware maps typed `AppError`s to HTTP codes.
+
+## Project layout
+
+```
+src/
+  app.ts            createApp(deps): express app, used by server and tests
+  server.ts         entry point, graceful shutdown
+  container.ts      dependency wiring
+  config/env.ts     env validation (zod)
+  db/               Prisma + Firestore clients
+  routes/  controllers/  services/  repositories/  validation/  middlewares/  errors/  types/
+prisma/             schema + migrations
+tests/              integration tests (Jest + Supertest)
+```
+
+## Not in scope / next steps
+
+- **Auth:** user ids come from the request, as the task specifies. In production they would come from
+  a verified token (e.g. Firebase Auth), and `GET …/messages` would also check membership.
+- **Bonus:** group chats (`type = GROUP` already exists in the schema), message edit/delete.
+- Realtime: clients can subscribe to `chats/{chatId}/messages` with Firestore listeners once auth rules exist.

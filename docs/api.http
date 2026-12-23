@@ -1,0 +1,48 @@
+### Chat backend: runnable examples (VS Code "REST Client" extension)
+@base = http://localhost:3000
+
+### Create user A
+# @name userA
+POST {{base}}/users
+Content-Type: application/json
+
+{ "name": "Alice" }
+
+### Create user B
+# @name userB
+POST {{base}}/users
+Content-Type: application/json
+
+{ "name": "Bob" }
+
+### 1. Create or get chat
+# @name chat
+POST {{base}}/chat/create
+Content-Type: application/json
+
+{ "userAId": "{{userA.response.body.id}}", "userBId": "{{userB.response.body.id}}" }
+
+### 2. Send message
+# @name msg
+POST {{base}}/chat/{{chat.response.body.chatId}}/message/send
+Content-Type: application/json
+
+{ "senderId": "{{userA.response.body.id}}", "text": "Hi Bob!" }
+
+### 3. Get messages
+GET {{base}}/chat/{{chat.response.body.chatId}}/messages?limit=50
+
+### 4. Mark message read
+POST {{base}}/chat/{{chat.response.body.chatId}}/message/{{msg.response.body.id}}/read
+Content-Type: application/json
+
+{ "userId": "{{userB.response.body.id}}" }
+
+### 5. Update last seen
+POST {{base}}/chat/{{chat.response.body.chatId}}/lastseen
+Content-Type: application/json
+
+{ "userId": "{{userB.response.body.id}}", "messageId": "{{msg.response.body.id}}" }
+
+### 6. List user chats
+GET {{base}}/user/{{userA.response.body.id}}/chats
