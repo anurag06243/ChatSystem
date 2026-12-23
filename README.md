@@ -25,12 +25,14 @@ npm run dev
 
 ### Tests
 
-Tests hit a real Postgres database (`chat_app_test`) and the Firestore emulator. Nothing is mocked.
+Tests hit a real Postgres database and the Firestore emulator. Nothing is mocked.
+The test database is your `DATABASE_URL` database with `_test` appended (e.g. `chat_app_test`).
+It uses the same credentials, so editing `.env` once is enough. Set `TEST_DATABASE_URL` to override it.
 
 ```bash
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/chat_app_test npx prisma migrate deploy   # once
-npm test          # emulator already running
-npm run test:emu  # or: starts the emulator, runs tests, stops it
+npm run db:test:setup   # once: creates + migrates the test database
+npm test                # emulator already running (npm run emulator)
+npm run test:emu        # or: starts the emulator, runs tests, stops it
 ```
 
 ### Using a real Firebase project instead of the emulator
@@ -60,7 +62,19 @@ Message shape:
   "createdAt": "2026-12-23T19:55:02.753Z", "readBy": { "8942…": "2026-12-23T19:55:02.859Z" } }
 ```
 
-Runnable examples: [`docs/api.http`](docs/api.http) (VS Code REST Client / IntelliJ HTTP client).
+Runnable examples: [`docs/api.http`](docs/api.http) (VS Code REST Client / IntelliJ HTTP client), or with curl:
+
+```bash
+B=http://localhost:3000; J='Content-Type: application/json'
+curl -s -XPOST $B/users -H "$J" -d '{"name":"Alice"}'                       # -> {"id":"<A>",...}
+curl -s -XPOST $B/users -H "$J" -d '{"name":"Bob"}'                         # -> {"id":"<B>",...}
+curl -s -XPOST $B/chat/create -H "$J" -d '{"userAId":"<A>","userBId":"<B>"}' # -> {"chatId":"<C>"}
+curl -s -XPOST $B/chat/<C>/message/send -H "$J" -d '{"senderId":"<A>","text":"Hi Bob"}'  # -> {"id":"<M>",...}
+curl -s "$B/chat/<C>/messages?limit=50"
+curl -s -XPOST $B/chat/<C>/message/<M>/read -H "$J" -d '{"userId":"<B>"}'
+curl -s -XPOST $B/chat/<C>/lastseen -H "$J" -d '{"userId":"<B>","messageId":"<M>"}'
+curl -s $B/user/<A>/chats
+```
 
 ## Data model
 

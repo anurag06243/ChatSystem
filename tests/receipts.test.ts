@@ -127,3 +127,17 @@ describe('POST /chat/:chatId/lastseen', () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe('reserved Firestore ids', () => {
+  it('returns 400 (not 500) for a reserved message id on read', async () => {
+    expect((await markRead(chatId, '__x__', bob)).status).toBe(400);
+  });
+
+  it('returns 400 (not 500) for a reserved message id on lastseen', async () => {
+    expect((await lastSeen(chatId, bob, '__x__')).status).toBe(400);
+  });
+
+  it('returns 400 (not 500) for a reserved `before` cursor', async () => {
+    expect((await request(app).get(`/chat/${chatId}/messages?before=__x__`)).status).toBe(400);
+  });
+});

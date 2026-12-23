@@ -15,7 +15,8 @@
     "emulator": "firebase emulators:start --only firestore --project demo-chat",
     "typecheck": "tsc --noEmit",
     "db:migrate": "prisma migrate dev",
-    "db:deploy": "prisma migrate deploy"
+    "db:deploy": "prisma migrate deploy",
+    "db:test:setup": "ts-node --transpile-only scripts/migrate-test-db.ts"
   },
   "author": "",
   "license": "ISC",
@@ -37,6 +38,7 @@
     "prisma": "^6.19.3",
     "supertest": "^7.3.2",
     "ts-jest": "^29.4.15",
+    "ts-node": "^10.9.2",
     "ts-node-dev": "^2.0.0",
     "typescript": "^5.9.3"
   },

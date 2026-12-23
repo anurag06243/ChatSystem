@@ -1,8 +1,12 @@
 import { z } from 'zod';
 import { uuid } from './common';
 
-/** Firestore auto-ids: no slashes, bounded length. */
-export const messageId = z.string().trim().regex(/^[A-Za-z0-9_-]{1,128}$/, 'must be a valid message id');
+/** Firestore doc ids: no slashes, bounded length, and not Firestore-reserved (`__name__`-style). */
+export const messageId = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z0-9_-]{1,128}$/, 'must be a valid message id')
+  .refine((id) => !/^__.*__$/.test(id), 'must be a valid message id');
 
 export const sendMessageBody = z.object({
   senderId: uuid,
