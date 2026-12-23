@@ -15,3 +15,12 @@ export const listMessagesQuery = z.object({
   before: messageId.optional(),
 });
 export type ListMessagesQuery = z.infer<typeof listMessagesQuery>;
+
+export const messageParams = z.object({ chatId: uuid, messageId });
+export type MessageParams = z.infer<typeof messageParams>;
+
+export const markReadBody = z.object({ userId: uuid });
+export type MarkReadBody = z.infer<typeof markReadBody>;
+
+export const lastSeenBody = z.object({ userId: uuid, messageId });
+export type LastSeenBody = z.infer<typeof lastSeenBody>;
