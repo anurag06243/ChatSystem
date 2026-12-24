@@ -1,6 +1,8 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
 
-const withMembers = { members: { select: { userId: true } } } satisfies Prisma.ChatInclude;
+const withMembers = {
+  members: { select: { userId: true, role: true, joinedAt: true } },
+} satisfies Prisma.ChatInclude;
 export type ChatWithMembers = Prisma.ChatGetPayload<{ include: typeof withMembers }>;
 
 export class ChatRepository {
@@ -26,9 +28,21 @@ export class ChatRepository {
     });
   }
 
-  async isMember(chatId: string, userId: string): Promise<boolean> {
-    const row = await this.prisma.chatMember.findUnique({ where: { chatId_userId: { chatId, userId } } });
-    return row !== null;
+  /** Creates the group and all memberships in one transaction; the creator is the first admin. */
+  createGroup(name: string, creatorId: string, memberIds: string[]): Promise<ChatWithMembers> {
+    return this.prisma.chat.create({
+      data: {
+        type: 'GROUP',
+        name,
+        members: {
+          create: [
+            { userId: creatorId, role: 'ADMIN' },
+            ...memberIds.map((userId) => ({ userId, role: 'MEMBER' as const })),
+          ],
+        },
+      },
+      include: withMembers,
+    });
   }
 
   listForUser(userId: string): Promise<ChatWithMembers[]> {

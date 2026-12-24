@@ -20,3 +20,9 @@ export async function sendMessage(app: Express, chatId: string, senderId: string
   if (res.status !== 201) throw new Error(`sendMessage failed: ${res.status} ${JSON.stringify(res.body)}`);
   return res.body.id as string;
 }
+
+export async function createGroup(app: Express, creatorId: string, memberIds: string[], name = 'Team'): Promise<string> {
+  const res = await request(app).post('/chat/group/create').send({ creatorId, name, memberIds });
+  if (res.status !== 201) throw new Error(`createGroup failed: ${res.status} ${JSON.stringify(res.body)}`);
+  return res.body.chatId as string;
+}

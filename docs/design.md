@@ -65,3 +65,34 @@ Node 20+, TypeScript (strict), Express 5, Prisma (PostgreSQL), firebase-admin, z
 - Message order comes from the server clock, never the client.
 - Marking read is idempotent (first read time kept).
 - Last seen only moves forward (an older messageId doesn't move it back).
+
+## Group chats
+Groups reuse the same tables: `chats.type = GROUP`, a `name`, and `direct_key = NULL`.
+`chat_members` gets a `role` column (`ADMIN | MEMBER`, default `MEMBER`).
+
+Management options considered:
+- **Admins (used):** the creator is admin; only admins add/remove members, rename and promote.
+  Closest to how real chat apps behave.
+- Any member manages: simpler, but anyone could remove the creator.
+
+| Method | Path | Body | Result |
+|---|---|---|---|
+| POST | /chat/group/create | creatorId, name, memberIds | 201 `{chatId}` |
+| GET | /chat/:chatId | - | chat with members and roles |
+| POST | /chat/:chatId/members/add | actorId, userIds | 200 chat (admin only) |
+| POST | /chat/:chatId/members/remove | actorId, userId | 200 chat (admin only) |
+| POST | /chat/:chatId/leave | userId | 200 chat |
+| POST | /chat/:chatId/rename | actorId, name | 200 chat (admin only) |
+| POST | /chat/:chatId/admins | actorId, userId | 200 chat (admin only) |
+
+Rules:
+- A group needs at least 1 member besides the creator and at most 100 members in total.
+  Read receipts stay on the message (`readBy` map), which is fine at this size.
+- Duplicate ids and the creator inside `memberIds` are ignored; adding an existing member is a no-op.
+- All users must exist (404). Non-admin management -> 403. Target not in the group -> 404.
+- Management endpoints on a 1:1 chat -> 400.
+- If the last admin leaves, the longest-standing member becomes admin (same transaction).
+- A removed or departed user loses access at once (membership checks), and their
+  last-seen document is deleted.
+- Sending, reading, receipts and last seen work unchanged for groups.
+- `GET /user/:userId/chats` includes `name` (null for 1:1 chats).

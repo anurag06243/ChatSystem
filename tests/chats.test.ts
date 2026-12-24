@@ -78,7 +78,13 @@ describe('GET /user/:userId/chats', () => {
     expect(res.status).toBe(200);
     expect(res.body).toHaveLength(2);
     const byId = Object.fromEntries(res.body.map((c: { chatId: string }) => [c.chatId, c]));
-    expect(byId[ab]).toEqual({ chatId: ab, type: 'DIRECT', memberIds: [alice, bob].sort(), createdAt: expect.any(String) });
+    expect(byId[ab]).toEqual({
+      chatId: ab,
+      type: 'DIRECT',
+      name: null,
+      memberIds: [alice, bob].sort(),
+      createdAt: expect.any(String),
+    });
     expect(byId[ac].memberIds).toEqual([alice, carol].sort());
   });
 

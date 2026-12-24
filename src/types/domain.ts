@@ -7,8 +7,23 @@ export interface UserDto {
 export interface ChatDto {
   chatId: string;
   type: 'DIRECT' | 'GROUP';
+  name: string | null;
   memberIds: string[];
   createdAt: string;
+}
+
+export interface ChatMemberDto {
+  userId: string;
+  role: 'ADMIN' | 'MEMBER';
+  joinedAt: string;
+}
+
+export interface ChatDetailsDto {
+  chatId: string;
+  type: 'DIRECT' | 'GROUP';
+  name: string | null;
+  createdAt: string;
+  members: ChatMemberDto[];
 }
 
 export interface MessageDto {
