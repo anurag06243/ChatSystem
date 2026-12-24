@@ -39,6 +39,11 @@ export class ReceiptRepository {
     return { chatId, messageId, userId, readAt: readAt.toDate().toISOString() };
   }
 
+  /** Drops a user's per-chat state (last seen) when they leave or are removed from a chat. */
+  async deleteMemberState(chatId: string, userId: string): Promise<void> {
+    await this.db.doc(paths.member(chatId, userId)).delete();
+  }
+
   /**
    * Moves the user's last-seen pointer to messageId unless it already points
    * at a newer message (out-of-order or multi-device updates never move it back).

@@ -19,9 +19,10 @@ export function buildContainer(deps: AppDeps) {
   const userService = new UserService(new UserRepository(deps.prisma));
   const chatRepository = new ChatRepository(deps.prisma);
   const chatService = new ChatService(chatRepository, userService);
-  const groupService = new GroupService(chatRepository, userService);
   const messageService = new MessageService(new MessageRepository(deps.firestore), chatService);
-  const receiptService = new ReceiptService(new ReceiptRepository(deps.firestore), chatService);
+  const receiptRepository = new ReceiptRepository(deps.firestore);
+  const receiptService = new ReceiptService(receiptRepository, chatService);
+  const groupService = new GroupService(chatRepository, chatService, userService, receiptRepository);
 
   return {
     userController: new UserController(userService),

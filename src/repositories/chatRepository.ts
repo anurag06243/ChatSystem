@@ -1,4 +1,4 @@
-import { Prisma, type PrismaClient } from '@prisma/client';
+import { Prisma, type MemberRole, type PrismaClient } from '@prisma/client';
 
 const withMembers = {
   members: { select: { userId: true, role: true, joinedAt: true } },
@@ -43,6 +43,50 @@ export class ChatRepository {
       },
       include: withMembers,
     });
+  }
+
+  /**
+   * Adds members unless the group would exceed `maxMembers`. Returns false (and adds nobody) if it would.
+   * The chat row is locked so concurrent adds cannot overshoot the limit.
+   */
+  addMembersWithinLimit(chatId: string, userIds: string[], maxMembers: number): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM chats WHERE id = ${chatId}::uuid FOR UPDATE`;
+      const existing = await tx.chatMember.findMany({ where: { chatId }, select: { userId: true } });
+      const current = new Set(existing.map((m) => m.userId));
+      const toAdd = userIds.filter((id) => !current.has(id));
+      if (current.size + toAdd.length > maxMembers) return false;
+      await tx.chatMember.createMany({ data: toAdd.map((userId) => ({ chatId, userId })), skipDuplicates: true });
+      return true;
+    });
+  }
+
+  /**
+   * Removes a member. If that leaves the group without an admin, the longest-standing
+   * member (earliest joinedAt, then userId) is promoted in the same transaction.
+   */
+  removeMemberEnsuringAdmin(chatId: string, userId: string): Promise<void> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM chats WHERE id = ${chatId}::uuid FOR UPDATE`;
+      await tx.chatMember.delete({ where: { chatId_userId: { chatId, userId } } });
+      const admins = await tx.chatMember.count({ where: { chatId, role: 'ADMIN' } });
+      if (admins > 0) return;
+      const next = await tx.chatMember.findFirst({
+        where: { chatId },
+        orderBy: [{ joinedAt: 'asc' }, { userId: 'asc' }],
+      });
+      if (next) {
+        await tx.chatMember.update({ where: { chatId_userId: { chatId, userId: next.userId } }, data: { role: 'ADMIN' } });
+      }
+    });
+  }
+
+  async rename(chatId: string, name: string): Promise<void> {
+    await this.prisma.chat.update({ where: { id: chatId }, data: { name } });
+  }
+
+  async setRole(chatId: string, userId: string, role: MemberRole): Promise<void> {
+    await this.prisma.chatMember.update({ where: { chatId_userId: { chatId, userId } }, data: { role } });
   }
 
   listForUser(userId: string): Promise<ChatWithMembers[]> {
