@@ -3,6 +3,9 @@
 A chat backend in **Node.js + TypeScript (strict)**: the six required APIs for 1:1 chats, plus the two
 optional features, **group chats** and **message edit/delete**.
 
+**Design document:** [High-Level Design (PDF)](docs/Chat-Backend-HLD.pdf) covers the architecture, data
+model, core flows, consistency guarantees, scaling, and trade-offs. Shorter notes are in [docs/design.md](docs/design.md).
+
 | Data | Store | Why |
 |---|---|---|
 | Users, chats, chat membership | **PostgreSQL** (Prisma) | Relational, needs constraints (unique 1:1 chat per pair, FK membership) |
