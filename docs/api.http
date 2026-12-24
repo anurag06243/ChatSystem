@@ -46,3 +46,52 @@ Content-Type: application/json
 
 ### 6. List user chats
 GET {{base}}/user/{{userA.response.body.id}}/chats
+
+### --- Group chats ---
+
+### Create user C
+# @name userC
+POST {{base}}/users
+Content-Type: application/json
+
+{ "name": "Carol" }
+
+### Create group (A is admin)
+# @name group
+POST {{base}}/chat/group/create
+Content-Type: application/json
+
+{ "creatorId": "{{userA.response.body.id}}", "name": "Weekend trip", "memberIds": ["{{userB.response.body.id}}"] }
+
+### Group details
+GET {{base}}/chat/{{group.response.body.chatId}}
+
+### Add member (admin only)
+POST {{base}}/chat/{{group.response.body.chatId}}/members/add
+Content-Type: application/json
+
+{ "actorId": "{{userA.response.body.id}}", "userIds": ["{{userC.response.body.id}}"] }
+
+### Rename (admin only)
+POST {{base}}/chat/{{group.response.body.chatId}}/rename
+Content-Type: application/json
+
+{ "actorId": "{{userA.response.body.id}}", "name": "Goa trip" }
+
+### Promote B to admin
+POST {{base}}/chat/{{group.response.body.chatId}}/admins
+Content-Type: application/json
+
+{ "actorId": "{{userA.response.body.id}}", "userId": "{{userB.response.body.id}}" }
+
+### Remove C (admin only)
+POST {{base}}/chat/{{group.response.body.chatId}}/members/remove
+Content-Type: application/json
+
+{ "actorId": "{{userA.response.body.id}}", "userId": "{{userC.response.body.id}}" }
+
+### A leaves
+POST {{base}}/chat/{{group.response.body.chatId}}/leave
+Content-Type: application/json
+
+{ "userId": "{{userA.response.body.id}}" }

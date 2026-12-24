@@ -53,7 +53,7 @@ with `400` (validation), `403` (not a chat member), `404` (missing user/chat/mes
 | 3 | `GET /chat/:chatId/messages` | `?limit=50&before=<messageId>` | `200` messages, oldest → newest |
 | 4 | `POST /chat/:chatId/message/:messageId/read` | `{ userId }` | `200 { chatId, messageId, userId, readAt }` |
 | 5 | `POST /chat/:chatId/lastseen` | `{ userId, messageId }` | `200 { chatId, userId, lastSeenMessageId, lastSeenAt }` |
-| 6 | `GET /user/:userId/chats` | – | `200 [{ chatId, type, memberIds, createdAt }]` |
+| 6 | `GET /user/:userId/chats` | – | `200 [{ chatId, type, name, memberIds, createdAt }]` |
 
 Message shape:
 
@@ -76,6 +76,31 @@ curl -s -XPOST $B/chat/<C>/lastseen -H "$J" -d '{"userId":"<B>","messageId":"<M>
 curl -s $B/user/<A>/chats
 ```
 
+### Group chats (bonus)
+
+The creator of a group is its admin. Only admins can add or remove members, rename the group or
+promote someone to admin. Anyone can leave. Sending, reading, receipts and last seen work exactly as
+in 1:1 chats.
+
+| Method & path | Body | Success |
+|---|---|---|
+| `POST /chat/group/create` | `{ creatorId, name, memberIds }` | `201 { chatId }` |
+| `GET /chat/:chatId` | – | `200 { chatId, type, name, createdAt, members: [{ userId, role, joinedAt }] }` |
+| `POST /chat/:chatId/members/add` | `{ actorId, userIds }` | `200` chat details (admin only) |
+| `POST /chat/:chatId/members/remove` | `{ actorId, userId }` | `200` chat details (admin only) |
+| `POST /chat/:chatId/leave` | `{ userId }` | `200` chat details |
+| `POST /chat/:chatId/rename` | `{ actorId, name }` | `200` chat details (admin only) |
+| `POST /chat/:chatId/admins` | `{ actorId, userId }` | `200` chat details (admin only) |
+
+Rules:
+- A group has at least one member besides the creator and at most **100** members.
+- Duplicate ids and the creator inside `memberIds` are ignored. Adding someone who is already a member is a no-op.
+- Non-admin management returns `403`, a target who isn't in the group `404`, and group actions on a 1:1 chat `400`.
+- When the last admin leaves, the longest-standing member becomes admin.
+- Removed members lose access at once, and their last-seen record is deleted.
+- Membership changes lock the chat row (`SELECT … FOR UPDATE`), so two admins leaving at the same
+  time can't leave a group without an admin, and concurrent adds can't go over the limit.
+
 ## Data model
 
 **PostgreSQL**
@@ -83,7 +108,7 @@ curl -s $B/user/<A>/chats
 ```
 users(id uuid PK, name, created_at)
 chats(id uuid PK, type DIRECT|GROUP, direct_key UNIQUE NULL, name NULL, created_at)
-chat_members(chat_id FK, user_id FK, joined_at, PK(chat_id, user_id), INDEX(user_id))
+chat_members(chat_id FK, user_id FK, role ADMIN|MEMBER, joined_at, PK(chat_id, user_id), INDEX(user_id))
 ```
 
 **Firestore**
@@ -130,5 +155,5 @@ tests/              integration tests (Jest + Supertest)
 
 - **Auth:** user ids come from the request, as the task specifies. In production they would come from
   a verified token (e.g. Firebase Auth), and `GET …/messages` would also check membership.
-- **Bonus:** group chats (`type = GROUP` already exists in the schema), message edit/delete.
+- **Bonus left:** message edit/delete (soft delete keeps ordering and receipts intact).
 - Realtime: clients can subscribe to `chats/{chatId}/messages` with Firestore listeners once auth rules exist.
