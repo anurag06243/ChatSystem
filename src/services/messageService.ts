@@ -19,6 +19,15 @@ export class MessageService {
     return unwrap(await this.messages.edit(chatId, messageId, userId, text), chatId, messageId);
   }
 
+  /** The sender may delete their own message; a group admin may delete any message in the group. */
+  async remove(chatId: string, messageId: string, userId: string): Promise<MessageDto> {
+    const chat = await this.chats.assertExists(chatId);
+    const member = chat.members.find((m) => m.userId === userId);
+    if (!member) throw new ForbiddenError(`User ${userId} is not a member of chat ${chatId}`);
+    const isGroupAdmin = chat.type === 'GROUP' && member.role === 'ADMIN';
+    return unwrap(await this.messages.softDelete(chatId, messageId, userId, isGroupAdmin), chatId, messageId);
+  }
+
   async list(chatId: string, limit: number, beforeId?: string): Promise<MessageDto[]> {
     await this.chats.assertExists(chatId);
     if (!beforeId) return this.messages.listLatest(chatId, limit);

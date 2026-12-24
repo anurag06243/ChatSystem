@@ -65,6 +65,30 @@ export class MessageRepository {
     return { ok: true, message: toMessageDto(chatId, await ref.get()) };
   }
 
+  /**
+   * Soft delete: clears the text and sets deletedAt once, so history, cursors and
+   * receipts that point at the message stay valid. With anySender (a group admin)
+   * the caller does not have to be the sender.
+   */
+  async softDelete(
+    chatId: string,
+    messageId: string,
+    userId: string,
+    anySender: boolean,
+  ): Promise<MessageWriteResult> {
+    const ref = this.db.doc(paths.message(chatId, messageId));
+    const failure = await this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return 'NOT_FOUND' as const;
+      const data = snap.data() as MessageDoc;
+      if (!anySender && data.senderId !== userId) return 'NOT_SENDER' as const;
+      if (!data.deletedAt) tx.update(ref, { text: '', deletedAt: FieldValue.serverTimestamp() });
+      return null;
+    });
+    if (failure) return { ok: false, reason: failure };
+    return { ok: true, message: toMessageDto(chatId, await ref.get()) };
+  }
+
   async findSnapshot(chatId: string, messageId: string): Promise<DocumentSnapshot | null> {
     const snap = await this.db.doc(paths.message(chatId, messageId)).get();
     return snap.exists ? snap : null;
