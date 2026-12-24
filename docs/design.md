@@ -1,7 +1,7 @@
 # Chat Backend: Design Notes
 
 ## Overview
-A 1:1 chat backend in Node.js and strict TypeScript. Users and chats live in PostgreSQL.
+A chat backend (1:1 and group chats) in Node.js and strict TypeScript. Users and chats live in PostgreSQL.
 Messages, read receipts and last seen live in Firebase Firestore. Everything runs locally
 with a few commands (Postgres + the Firestore emulator).
 
@@ -14,7 +14,6 @@ with a few commands (Postgres + the Firestore emulator).
 ## Non-goals (for now)
 - Auth. User ids come in the request body/path, as the API spec defines.
 - Realtime push (websockets). Clients can use Firestore listeners later.
-- Group chat and edit/delete. The schema already has a `GROUP` chat type.
 
 ## Firestore: emulator vs real project
 - **Emulator (used):** no Google account, no secrets, works offline.
@@ -41,7 +40,7 @@ Node 20+, TypeScript (strict), Express 5, Prisma (PostgreSQL), firebase-admin, z
   idempotent and race-safe (on P2002, read the existing chat).
 
 ## Firestore layout
-- `chats/{chatId}/messages/{messageId}`: `{ senderId, text, createdAt: serverTimestamp, readBy: { [userId]: Timestamp } }`
+- `chats/{chatId}/messages/{messageId}`: `{ senderId, text, createdAt: serverTimestamp, readBy: { [userId]: Timestamp }, editedAt?, deletedAt? }`
 - `chats/{chatId}/members/{userId}`: `{ lastSeenMessageId, lastSeenMessageCreatedAt, lastSeenAt }`
 - Ordering: `orderBy('createdAt','desc')` + document id as tie-breaker, `limit(n)`,
   optional `before` cursor (a messageId), returned oldest first.
@@ -96,3 +95,26 @@ Rules:
   last-seen document is deleted.
 - Sending, reading, receipts and last seen work unchanged for groups.
 - `GET /user/:userId/chats` includes `name` (null for 1:1 chats).
+
+## Editing and deleting messages
+| Method | Path | Body | Result |
+|---|---|---|---|
+| POST | /chat/:chatId/message/:messageId/edit | userId, text | 200 message (`editedAt` set) |
+| POST | /chat/:chatId/message/:messageId/delete | userId | 200 message (`text: ""`, `deletedAt` set) |
+
+Paths follow the existing style (verbs as POST paths) instead of PATCH/DELETE, since a DELETE
+with a body is awkward for some clients and proxies.
+
+Delete options considered:
+- **Soft delete (used):** clear the text, set `deletedAt`, keep the document. Paging cursors,
+  read receipts and last-seen pointers that refer to the message stay valid.
+- Hard delete: simpler storage, but a `before` cursor or last-seen pointer could point at nothing.
+
+Rules:
+- The user must be a member of the chat (403); the message must be in that chat (404).
+- Only the sender edits (403 otherwise). Text is 1-4000 chars, trimmed. No time limit for now.
+- The sender deletes their own message; a group admin can delete any message in the group,
+  but cannot edit someone else's.
+- A deleted message can't be edited (400). Deleting again is a no-op that returns 200.
+- Both are Firestore transactions: an edit that races a delete never restores the text.
+- Messages carry `editedAt` and `deletedAt` (null when unset).

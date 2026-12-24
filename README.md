@@ -43,7 +43,7 @@ Remove `FIRESTORE_EMULATOR_HOST` from `.env`, then set `FIREBASE_PROJECT_ID` and
 ## API
 
 All bodies are JSON. Errors always look like `{ "error": { "code": "...", "message": "..." } }`
-with `400` (validation), `403` (not a chat member), `404` (missing user/chat/message).
+with `400` (validation), `403` (not a chat member, or not allowed), `404` (missing user/chat/message).
 
 | # | Method & path | Body / query | Success |
 |---|---|---|---|
@@ -59,7 +59,8 @@ Message shape:
 
 ```json
 { "id": "AAKLJP3m3pmKuPhs2Y6z", "chatId": "0db8…", "senderId": "bda8…", "text": "Hi Bob",
-  "createdAt": "2026-12-23T19:55:02.753Z", "readBy": { "8942…": "2026-12-23T19:55:02.859Z" } }
+  "createdAt": "2026-12-23T19:55:02.753Z", "readBy": { "8942…": "2026-12-23T19:55:02.859Z" },
+  "editedAt": null, "deletedAt": null }
 ```
 
 Runnable examples: [`docs/api.http`](docs/api.http) (VS Code REST Client / IntelliJ HTTP client), or with curl:
@@ -75,6 +76,20 @@ curl -s -XPOST $B/chat/<C>/message/<M>/read -H "$J" -d '{"userId":"<B>"}'
 curl -s -XPOST $B/chat/<C>/lastseen -H "$J" -d '{"userId":"<B>","messageId":"<M>"}'
 curl -s $B/user/<A>/chats
 ```
+
+### Edit and delete messages (bonus)
+
+| Method & path | Body | Success |
+|---|---|---|
+| `POST /chat/:chatId/message/:messageId/edit` | `{ userId, text }` | `200` message with `editedAt` |
+| `POST /chat/:chatId/message/:messageId/delete` | `{ userId }` | `200` message with `text: ""` and `deletedAt` |
+
+- Only the sender can edit, and only while still in the chat. Text follows the same rules as sending.
+- The sender can delete their own message. In a group, an admin can delete any message (but not edit it).
+- Delete is a soft delete: the message stays in history with its text cleared, so paging cursors,
+  read receipts and last-seen pointers that refer to it keep working. Deleting twice keeps the first `deletedAt`.
+- A deleted message can't be edited (`400`). Someone else's message returns `403`.
+- Both run in a Firestore transaction, so an edit racing a delete can never bring the text back.
 
 ### Group chats (bonus)
 
@@ -114,7 +129,8 @@ chat_members(chat_id FK, user_id FK, role ADMIN|MEMBER, joined_at, PK(chat_id, u
 **Firestore**
 
 ```
-chats/{chatId}/messages/{messageId}  { senderId, text, createdAt: serverTimestamp, readBy: { userId: Timestamp } }
+chats/{chatId}/messages/{messageId}  { senderId, text, createdAt: serverTimestamp, readBy: { userId: Timestamp },
+                                       editedAt?, deletedAt? }
 chats/{chatId}/members/{userId}      { lastSeenMessageId, lastSeenMessageCreatedAt, lastSeenAt }
 ```
 
@@ -131,7 +147,7 @@ chats/{chatId}/members/{userId}      { lastSeenMessageId, lastSeenMessageCreated
   calls keep the first read time.
 - **Last seen only moves forward.** A transaction compares the new message's `(createdAt, id)` with the
   stored pointer. A stale or out-of-order update (e.g. from a second device) never moves it back.
-- **Membership is enforced** (from Postgres) for send, mark-read and last-seen.
+- **Membership is enforced** (from Postgres) for send, edit, delete, mark-read and last-seen.
 - **Firestore security rules deny all client access** ([`firestore.rules`](firestore.rules)). Only this
   API (Admin SDK) reads and writes.
 - **Layered code:** `routes → controllers → services → repositories`. Every request part is validated
@@ -155,5 +171,4 @@ tests/              integration tests (Jest + Supertest)
 
 - **Auth:** user ids come from the request, as the task specifies. In production they would come from
   a verified token (e.g. Firebase Auth), and `GET …/messages` would also check membership.
-- **Bonus left:** message edit/delete (soft delete keeps ordering and receipts intact).
 - Realtime: clients can subscribe to `chats/{chatId}/messages` with Firestore listeners once auth rules exist.

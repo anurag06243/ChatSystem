@@ -44,6 +44,18 @@ Content-Type: application/json
 
 { "userId": "{{userB.response.body.id}}", "messageId": "{{msg.response.body.id}}" }
 
+### Edit message (sender only)
+POST {{base}}/chat/{{chat.response.body.chatId}}/message/{{msg.response.body.id}}/edit
+Content-Type: application/json
+
+{ "userId": "{{userA.response.body.id}}", "text": "Hi Bob, edited" }
+
+### Delete message (sender, or a group admin)
+POST {{base}}/chat/{{chat.response.body.chatId}}/message/{{msg.response.body.id}}/delete
+Content-Type: application/json
+
+{ "userId": "{{userA.response.body.id}}" }
+
 ### 6. List user chats
 GET {{base}}/user/{{userA.response.body.id}}/chats
 
