@@ -34,6 +34,10 @@ export interface MessageDto {
   createdAt: string;
   /** userId -> ISO time the user first read the message */
   readBy: Record<string, string>;
+  /** Set when the sender last changed the text. */
+  editedAt: string | null;
+  /** Set when the message was deleted; its text is then empty. */
+  deletedAt: string | null;
 }
 
 export interface ReadReceiptDto {

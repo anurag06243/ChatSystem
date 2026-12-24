@@ -2,7 +2,12 @@ import { Router } from 'express';
 import type { MessageController } from '../controllers/messageController';
 import { validate } from '../middlewares/validate';
 import { chatIdParams } from '../validation/chatSchemas';
-import { listMessagesQuery, sendMessageBody } from '../validation/messageSchemas';
+import {
+  editMessageBody,
+  listMessagesQuery,
+  messageParams,
+  sendMessageBody,
+} from '../validation/messageSchemas';
 
 export function messageRoutes(controller: MessageController): Router {
   const router = Router();
@@ -10,6 +15,11 @@ export function messageRoutes(controller: MessageController): Router {
     '/chat/:chatId/message/send',
     validate({ params: chatIdParams, body: sendMessageBody }),
     controller.send,
+  );
+  router.post(
+    '/chat/:chatId/message/:messageId/edit',
+    validate({ params: messageParams, body: editMessageBody }),
+    controller.edit,
   );
   router.get('/chat/:chatId/messages', validate({ params: chatIdParams, query: listMessagesQuery }), controller.list);
   return router;

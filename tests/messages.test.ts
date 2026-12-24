@@ -34,6 +34,8 @@ describe('POST /chat/:chatId/message/send', () => {
       text: 'hi Bob',
       createdAt: expect.any(String),
       readBy: {},
+      editedAt: null,
+      deletedAt: null,
     });
     expect(Number.isNaN(Date.parse(res.body.createdAt))).toBe(false);
 

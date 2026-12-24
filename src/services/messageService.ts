@@ -1,5 +1,5 @@
-import { NotFoundError } from '../errors/AppError';
-import type { MessageRepository } from '../repositories/messageRepository';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../errors/AppError';
+import type { MessageRepository, MessageWriteResult } from '../repositories/messageRepository';
 import type { MessageDto } from '../types/domain';
 import type { ChatService } from './chatService';
 
@@ -14,11 +14,28 @@ export class MessageService {
     return this.messages.create(chatId, senderId, text);
   }
 
+  async edit(chatId: string, messageId: string, userId: string, text: string): Promise<MessageDto> {
+    await this.chats.assertMember(chatId, userId);
+    return unwrap(await this.messages.edit(chatId, messageId, userId, text), chatId, messageId);
+  }
+
   async list(chatId: string, limit: number, beforeId?: string): Promise<MessageDto[]> {
     await this.chats.assertExists(chatId);
     if (!beforeId) return this.messages.listLatest(chatId, limit);
     const before = await this.messages.findSnapshot(chatId, beforeId);
     if (!before) throw new NotFoundError(`Message ${beforeId} not found in chat ${chatId}`);
     return this.messages.listLatest(chatId, limit, before);
+  }
+}
+
+function unwrap(result: MessageWriteResult, chatId: string, messageId: string): MessageDto {
+  if (result.ok) return result.message;
+  switch (result.reason) {
+    case 'NOT_FOUND':
+      throw new NotFoundError(`Message ${messageId} not found in chat ${chatId}`);
+    case 'NOT_SENDER':
+      throw new ForbiddenError('Only the sender can change this message');
+    case 'DELETED':
+      throw new BadRequestError('A deleted message cannot be edited');
   }
 }

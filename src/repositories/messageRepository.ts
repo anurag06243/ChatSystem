@@ -14,7 +14,14 @@ interface MessageDoc {
   text: string;
   createdAt: Timestamp;
   readBy: Record<string, Timestamp>;
+  editedAt?: Timestamp;
+  deletedAt?: Timestamp;
 }
+
+/** Outcome of a guarded write; the service turns the failures into HTTP errors. */
+export type MessageWriteResult =
+  | { ok: true; message: MessageDto }
+  | { ok: false; reason: 'NOT_FOUND' | 'NOT_SENDER' | 'DELETED' };
 
 export function toMessageDto(chatId: string, snap: DocumentSnapshot): MessageDto {
   const data = snap.data() as MessageDoc;
@@ -27,6 +34,8 @@ export function toMessageDto(chatId: string, snap: DocumentSnapshot): MessageDto
     text: data.text,
     createdAt: data.createdAt.toDate().toISOString(),
     readBy,
+    editedAt: data.editedAt ? data.editedAt.toDate().toISOString() : null,
+    deletedAt: data.deletedAt ? data.deletedAt.toDate().toISOString() : null,
   };
 }
 
@@ -38,6 +47,22 @@ export class MessageRepository {
     const ref = this.db.collection(paths.messages(chatId)).doc();
     await ref.set({ senderId, text, createdAt: FieldValue.serverTimestamp(), readBy: {} });
     return toMessageDto(chatId, await ref.get());
+  }
+
+  /** Changes the text if userId sent the message and it is not deleted. */
+  async edit(chatId: string, messageId: string, userId: string, text: string): Promise<MessageWriteResult> {
+    const ref = this.db.doc(paths.message(chatId, messageId));
+    const failure = await this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return 'NOT_FOUND' as const;
+      const data = snap.data() as MessageDoc;
+      if (data.senderId !== userId) return 'NOT_SENDER' as const;
+      if (data.deletedAt) return 'DELETED' as const;
+      tx.update(ref, { text, editedAt: FieldValue.serverTimestamp() });
+      return null;
+    });
+    if (failure) return { ok: false, reason: failure };
+    return { ok: true, message: toMessageDto(chatId, await ref.get()) };
   }
 
   async findSnapshot(chatId: string, messageId: string): Promise<DocumentSnapshot | null> {
